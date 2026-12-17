@@ -1,0 +1,64 @@
+<!doctype html><html lang="nl"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Stay4S Factory</title>
+<style>
+*{box-sizing:border-box}body{margin:auto;max-width:1160px;padding:4vw;background:#f3f5f2;color:#162e2c;font:16px/1.5 system-ui}
+header,summary{display:flex;align-items:center;gap:14px}header{border-bottom:1px solid #cdd9d4;padding-bottom:22px}
+header b{font-size:21px;letter-spacing:-.7px}i{background:#153b36;color:#a6f5bf;font:bold 20px monospace;padding:10px;border-radius:12px}
+small{color:#48635e}header small,summary small{margin-left:auto}h1{font-size:clamp(32px,5vw,56px);letter-spacing:-2px;margin:36px 0 24px}
+main{display:grid;grid-template-columns:2fr 3fr;gap:28px;align-items:start}form,details{background:white;border:1px solid #dae1de;border-radius:16px;padding:22px;min-width:0}
+section{min-width:0}details{margin-bottom:12px}summary{cursor:pointer;flex-wrap:wrap}strong{max-width:100%;overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
+h2{font-size:20px;margin:0 0 16px}select,textarea,button{font:inherit;border:1px solid #cad6d0;border-radius:9px;padding:12px}
+select,textarea{width:100%;margin:7px 0 16px;background:#fafbf9}textarea{resize:vertical}button{background:#164a40;color:white;cursor:pointer}form button{width:100%}
+pre{white-space:pre-wrap;overflow-wrap:anywhere;background:#f4f7f5;padding:16px;border-radius:10px}em{font:600 13px system-ui;background:#d6f5de;padding:5px 10px;border-radius:14px}em[data-s=Fout]{background:#ffd8cb}em[data-s=Concept]{background:#ffeeb9}
+@media(max-width:760px){main{grid-template-columns:1fr}}
+</style>
+<header><i>S4</i><b>Stay4S Factory</b><small id="live">Verbinden…</small></header>
+<h1>Werkplaats</h1>
+<main><form><h2>Nieuwe opdracht</h2><label>Verwerking<select id="mode"><option value="rapport">Spectre · lograpport</option><option value="ai">Ollama · schrijven en analyseren</option></select></label>
+<label>Invoer<textarea required maxlength="16000" rows="7" placeholder="Plak hier je logregels"></textarea></label>
+<button>Opdracht starten →</button><p><small>Lokale opslag op deze computer. Verwijder geheimen uit de invoer.</small></p><output></output></form>
+<section><h2 id="count">Opdrachten</h2><div id="list"></div></section></main>
+<script>
+const $=s=>document.querySelector(s), field=$('textarea')
+$('#mode').onchange=()=>field.placeholder=$('#mode').value==='ai'?'Beschrijf je schrijf- of analysetaak':'Plak hier je logregels'
+async function send(path,body){
+ const r=await fetch(path,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)})
+ if(!r.ok)throw Error(await r.text())
+ await refresh()
+}
+$('form').onsubmit=async e=>{
+ e.preventDefault();$('output').textContent='';$('form button').disabled=true
+ try{await send('/jobs',{mode:$('#mode').value,input:field.value});field.value=''}
+ catch(err){$('output').textContent=err.message}finally{$('form button').disabled=false}
+}
+function node(parent,tag,value){
+ const n=document.createElement(tag);n.textContent=value;parent.append(n);return n
+}
+let previous=''
+async function refresh(){
+ try{
+ const r=await fetch('/jobs');if(!r.ok)throw Error()
+ const jobs=await r.json();$('#live').textContent='●  Lokaal verbonden'
+ const key=JSON.stringify(jobs.map(j=>[j.id,j.status,j.attempts]))
+ if(previous===key)return
+ previous=key
+ const open=Array.from(document.querySelectorAll('details[open]'),n=>n.id)
+ $('#count').textContent='Recente opdrachten · '+jobs.length
+ const list=$('#list');list.replaceChildren()
+ if(!jobs.length)node(list,'p','Je eerste opdracht verschijnt hier.')
+ for(const j of jobs){
+ const d=node(list,'details','');d.id='job'+j.id;d.open=open.includes(d.id)
+ const s=node(d,'summary','');node(s,'em',j.status).dataset.s=j.status
+ node(s,'small','#'+j.id+' · '+j.created+' UTC  ⌄')
+ node(s,'strong',j.input.split('\n')[0])
+ node(d,'p',j.model+' · poging '+j.attempts);node(d,'pre',j.input)
+ if(j.result)node(d,'pre',j.result)
+ if(j.status==='Fout')node(d,'button','Opnieuw').onclick=()=>send('/retry',{id:j.id})
+ else if(j.result)node(d,'button','Download .txt').onclick=()=>{
+ const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([j.result],{type:'text/plain'}))
+ a.download='stay4s-'+j.id+'.txt';a.click();setTimeout(()=>URL.revokeObjectURL(a.href),1000)}
+ }
+ }catch{$('#live').textContent='Verbinding verbroken'}
+}
+refresh();setInterval(refresh,1800)
+</script></html>
